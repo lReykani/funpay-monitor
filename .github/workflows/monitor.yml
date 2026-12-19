@@ -1,0 +1,69 @@
+name: FunPay monitor
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: funpay-monitor
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Restore state
+        uses: actions/cache/restore@v4
+        with:
+          path: state.json
+          key: funpay-state-${{ github.run_id }}
+          restore-keys: |
+            funpay-state-
+
+      - name: Prepare config from secrets
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          with open('config.json', encoding='utf-8') as f:
+              cfg = json.load(f)
+          cfg['telegram_bot_token'] = os.environ.get('TELEGRAM_BOT_TOKEN', '')
+          cfg['telegram_chat_id'] = os.environ.get('TELEGRAM_CHAT_ID', '')
+          with open('config.json', 'w', encoding='utf-8') as f:
+              json.dump(cfg, f, ensure_ascii=False, indent=2)
+          print('token set:', bool(cfg['telegram_bot_token']), '| chat_id set:', bool(cfg['telegram_chat_id']))
+          PY
+
+      - name: Run one monitoring cycle
+        run: python3 funpay_monitor.py --once
+
+      - name: Save state
+        if: always() && hashFiles('state.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: state.json
+          key: funpay-state-${{ github.run_id }}
+
+      - name: Daily keepalive commit
+        if: always() && hashFiles('state.json') != ''
+        continue-on-error: true
+        run: |
+          TODAY=$(date -u +%F)
+          if [ "$(cat .keepalive 2>/dev/null)" != "$TODAY" ]; then
+            echo "$TODAY" > .keepalive
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add .keepalive
+            git commit -m "keepalive ${TODAY} [skip ci]"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
