@@ -14,6 +14,13 @@
 2. Загрузите в него файлы из этой папки:
    - `funpay_monitor.py`, `config.json`, `README.md` — через «Add file → Upload files»;
    - `.github/workflows/monitor.yml` — через «Add file → Create new file»: в поле имени вставьте `.github/workflows/monitor.yml`, вставьте содержимое файла и нажмите «Commit changes». (Скрытую папку `.github` проводник Windows не показывает, поэтому файл workflow удобнее создать через веб-интерфейс.)
+
+   **Быстрый вариант через git:** в папке `J:\funpay_monitor_github` уже создан локальный репозиторий с первым коммитом. Создайте на GitHub пустой публичный репозиторий `funpay-monitor` (без README и .gitignore) и выполните в этой папке:
+   ```
+   git remote add origin https://github.com/ВАШ_ЛОГИН/funpay-monitor.git
+   git push -u origin main
+   ```
+   При первом push Git Credential Manager может открыть браузер для входа в GitHub.
 3. Откройте Settings → Secrets and variables → Actions → вкладка Secrets → New repository secret. Добавьте два секрета:
    - `TELEGRAM_BOT_TOKEN` — токен бота от @BotFather;
    - `TELEGRAM_CHAT_ID` — ваш chat_id (поле `telegram_chat_id` из файла `J:\funpay_monitor\config.json`).
