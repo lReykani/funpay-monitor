@@ -218,6 +218,9 @@ def fetch_html(url: str, timeout: int = 30, retries: int = 3) -> str:
             "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.7,en;q=0.6",
             "Cache-Control": "no-cache",
             "Pragma": "no-cache",
+            # Принудительно рубли: без этой cookie FunPay отдаёт цены в валюте по IP
+            # (например, на зарубежных серверах GitHub Actions — в долларах).
+            "Cookie": "cy=rub",
         }
         try:
             req = urllib.request.Request(url, headers=headers)
