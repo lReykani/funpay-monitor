@@ -484,17 +484,38 @@ def telegram_call(token: str, method: str, payload: dict | None = None, timeout:
     return body.get("result")
 
 
-def send_telegram(token: str, chat_id: str, text: str) -> None:
-    telegram_call(
-        token,
-        "sendMessage",
-        {
-            "chat_id": chat_id,
-            "text": text,
-            "parse_mode": "HTML",
-            "disable_web_page_preview": True,
-        },
-    )
+def parse_chat_ids(raw) -> list[str]:
+    """chat_id из config.json: один ID или несколько через запятую/точку с запятой/пробел."""
+    return [x.strip() for x in re.split(r"[,;\s]+", str(raw or "")) if x.strip()]
+
+
+def send_telegram(token: str, chat_ids, text: str) -> tuple[list[str], list[tuple[str, str]]]:
+    """
+    Отправляет сообщение во все чаты из chat_ids (строка со списком или список).
+    Возвращает (кому доставлено, [(кому не доставлено, причина), ...]).
+    Исключение выбрасывает, только если не доставлено ни в один чат.
+    """
+    ids = [str(x) for x in chat_ids] if isinstance(chat_ids, (list, tuple)) else parse_chat_ids(chat_ids)
+    sent: list[str] = []
+    failed: list[tuple[str, str]] = []
+    for chat_id in ids:
+        try:
+            telegram_call(
+                token,
+                "sendMessage",
+                {
+                    "chat_id": chat_id,
+                    "text": text,
+                    "parse_mode": "HTML",
+                    "disable_web_page_preview": True,
+                },
+            )
+            sent.append(chat_id)
+        except Exception as exc:
+            failed.append((chat_id, str(exc)))
+    if ids and not sent:
+        raise TelegramError("; ".join(f"{cid}: {err}" for cid, err in failed))
+    return sent, failed
 
 
 def format_message(offer: dict, check: dict, cfg: dict) -> str:
@@ -598,15 +619,20 @@ def run_cycle(cfg: dict, state: dict, state_path: Path, stop_words: list[str], d
             continue
 
         try:
-            send_telegram(cfg["telegram_bot_token"], cfg["telegram_chat_id"], message)
+            sent_to, failed_to = send_telegram(cfg["telegram_bot_token"], cfg["telegram_chat_id"], message)
         except Exception as exc:
             stats["errors"] += 1
             log.error("  не удалось отправить в Telegram: %s (повторим в следующем цикле)", exc)
             continue
+        for chat_id, err in failed_to:
+            log.warning("  не доставлено в чат %s: %s", chat_id, err)
 
         seen.add(offer["id"])
         stats["sent"] += 1
-        log.info("  ОТПРАВЛЕНО в Telegram: %s | %s ₽ | %s", offer["title"][:90], fmt_price(offer["price"]), offer["seller"])
+        log.info(
+            "  ОТПРАВЛЕНО в Telegram (чатов: %d): %s | %s ₽ | %s",
+            len(sent_to), offer["title"][:90], fmt_price(offer["price"]), offer["seller"],
+        )
 
     state["seen"] = sorted(seen)
     state["last_run"] = int(time.time())
@@ -678,12 +704,14 @@ def main() -> None:
     if args.test:
         if not cfg["telegram_bot_token"] or not cfg["telegram_chat_id"]:
             raise SystemExit("В config.json не заполнены telegram_bot_token и/или telegram_chat_id.")
-        send_telegram(
+        sent_to, failed_to = send_telegram(
             cfg["telegram_bot_token"],
             cfg["telegram_chat_id"],
             "✅ Монитор FunPay подключён. Проверка связи прошла успешно.",
         )
-        print("Тестовое сообщение отправлено — проверьте Telegram.")
+        for chat_id, err in failed_to:
+            print(f"Не доставлено в чат {chat_id}: {err}")
+        print(f"Тестовое сообщение отправлено (чатов: {len(sent_to)}) — проверьте Telegram.")
         return
 
     if not args.dry_run and (not cfg["telegram_bot_token"] or not cfg["telegram_chat_id"]):
