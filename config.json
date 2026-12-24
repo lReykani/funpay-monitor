@@ -3,7 +3,7 @@
   "telegram_chat_id": "",
   "category_url": "https://funpay.com/lots/1355/",
   "poll_interval_sec": 180,
-  "max_price": 250,
+  "max_price": 320,
   "min_price": 0,
   "min_rating": 4,
   "allowed_types": [
